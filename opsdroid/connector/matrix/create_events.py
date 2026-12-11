@@ -129,8 +129,10 @@ class MatrixEventCreator(events.EventCreator):
         if "url" in event["content"]:
             url = event["content"]["url"]
         else:
-            url = event["content"]["file"]["url"]
-            decrypt = self._decrypt_attachment(event["content"]["file"])
+            file_info = event["content"]["file"]
+            url = file_info["url"]
+            if "key" in file_info:
+                decrypt = self._decrypt_attachment(file_info)
 
         url = await self.connector.connection.mxc_to_http(url)
         user = await self.connector.get_nick(roomid, event["sender"])
