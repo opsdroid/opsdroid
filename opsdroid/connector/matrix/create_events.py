@@ -4,6 +4,7 @@ from collections import defaultdict
 
 from opsdroid import events
 from nio import RoomContextError
+from nio.crypto import decrypt_attachment
 
 from . import events as matrix_events
 from .exceptions import MatrixException
@@ -124,10 +125,12 @@ class MatrixEventCreator(events.EventCreator):
 
     async def _file_kwargs(self, event, roomid):
 
+        decrypt = None
         if "url" in event["content"]:
             url = event["content"]["url"]
         else:
             url = event["content"]["file"]["url"]
+            decrypt = self._decrypt_attachment(event["content"]["file"])
 
         url = await self.connector.connection.mxc_to_http(url)
         user = await self.connector.get_nick(roomid, event["sender"])
@@ -141,7 +144,22 @@ class MatrixEventCreator(events.EventCreator):
             connector=self.connector,
             event_id=event["event_id"],
             raw_event=event,
+            decrypt=decrypt,
         )
+
+    @staticmethod
+    def _decrypt_attachment(file_info):
+        """Return a function which decrypts an encrypted attachment."""
+
+        def decrypt(ciphertext):
+            return decrypt_attachment(
+                ciphertext,
+                file_info["key"]["k"],
+                file_info["hashes"]["sha256"],
+                file_info["iv"],
+            )
+
+        return decrypt
 
     async def create_file(self, event, roomid):
         """Send a File event."""

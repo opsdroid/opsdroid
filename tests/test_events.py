@@ -295,6 +295,22 @@ class TestFile(TestCase):
         assert await f.get_file_bytes() == b"bob"
         assert mock_get.call_count == 1
 
+    @patch("aiohttp.ClientSession.get")
+    async def test_decrypt_file_bytes(self, mock_get):
+        f = events.File(url="http://spam.eggs/monty.jpg", decrypt=lambda b: b[::-1])
+
+        fut = asyncio.Future()
+        fut.set_result(b"bob")
+
+        mock_get.return_value.__aenter__.return_value.read = AsyncMock(return_value=fut)
+
+        assert await f.get_file_bytes() == b"bob"[::-1]
+        assert mock_get.call_count == 1
+
+        # Now test we don't re-download or re-decrypt the url
+        assert await f.get_file_bytes() == b"bob"[::-1]
+        assert mock_get.call_count == 1
+
 
 class TestImage(TestCase):
     """Test the opsdroid image class"""

@@ -1289,6 +1289,30 @@ class TestEventCreatorMatrixAsync:
         assert event.raw_event == self.file_json
         assert encrypted_event.raw_event == self.encrypted_file_json
 
+    async def test_encrypted_file_bytes_are_decrypted(
+        self, connector, event_creator, mocker
+    ):
+        from nio.crypto import encrypt_attachment
+
+        plaintext = b"hola"
+        ciphertext, file_info = encrypt_attachment(plaintext)
+        encrypted_json = self.encrypted_file_json
+        encrypted_json["content"]["file"].update(file_info)
+
+        event = await event_creator.create_event(encrypted_json, "hello")
+        assert isinstance(event, events.File)
+
+        session = mocker.MagicMock()
+        session.__aenter__ = mocker.AsyncMock(return_value=session)
+        session.__aexit__ = mocker.AsyncMock(return_value=False)
+        resp = mocker.MagicMock()
+        resp.read = mocker.AsyncMock(return_value=ciphertext)
+        session.get.return_value.__aenter__ = mocker.AsyncMock(return_value=resp)
+        session.get.return_value.__aexit__ = mocker.AsyncMock(return_value=False)
+        mocker.patch("aiohttp.ClientSession", return_value=session)
+
+        assert await event.get_file_bytes() == plaintext
+
     async def test_create_image(self, connector, event_creator):
         event = await event_creator.create_event(self.image_json, "hello")
         encrypted_event = await event_creator.create_event(
