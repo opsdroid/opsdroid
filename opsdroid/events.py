@@ -365,6 +365,7 @@ class File(Event):
         url_headers=None,
         name=None,
         mimetype=None,
+        decrypt=None,
         *args,
         **kwargs,
     ):  # noqa: D107
@@ -378,6 +379,7 @@ class File(Event):
         self._file_bytes = file_bytes
         self.url = url
         self._url_headers = url_headers
+        self._decrypt = decrypt
 
     async def get_file_bytes(self):
         """Return the bytes representation of this file."""
@@ -385,7 +387,10 @@ class File(Event):
             async with aiohttp.ClientSession(trust_env=True) as session:
                 _LOGGER.debug(self._url_headers)
                 async with session.get(self.url, headers=self._url_headers) as resp:
-                    self._file_bytes = await resp.read()
+                    file_bytes = await resp.read()
+            if self._decrypt:
+                file_bytes = self._decrypt(file_bytes)
+            self._file_bytes = file_bytes
 
         return self._file_bytes
 
