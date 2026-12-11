@@ -33,7 +33,6 @@ extensions = [
     "sphinx.ext.napoleon",
     "sphinx.ext.intersphinx",
     "sphinx_click.ext",
-    "sphinx_autodoc_typehints",
     "myst_parser",
 ]
 
@@ -88,4 +87,5 @@ html_theme_options = {
     "code_font_family": "'Fira Code', monospace",
 }
 
-autodoc_mock_imports = ["jwt", "motor"]
+autodoc_mock_imports = ["jwt", "motor", "slack", "telegram", "matrix"]
+suppress_warnings = ["failed to import"]
