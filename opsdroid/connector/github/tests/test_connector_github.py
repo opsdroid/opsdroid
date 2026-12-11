@@ -1,4 +1,5 @@
 """Tests for the GitHub class."""
+import json
 import logging
 from pathlib import Path
 
@@ -695,6 +696,113 @@ async def test_check_completed(opsdroid, connector, mock_api, caplog):
         )
         assert resp.status == 201
         assert "Test skill complete" in caplog.text
+        assert "Exception when running skill" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "action,event_class,payload_file,state",
+    [
+        (
+            "created",
+            github_event.CodeScanningAlertCreated,
+            "code_scanning_alert_created.json",
+            "open",
+        ),
+        (
+            "reopened",
+            github_event.CodeScanningAlertReopened,
+            "code_scanning_alert_reopened.json",
+            "open",
+        ),
+        (
+            "reopened_by_user",
+            github_event.CodeScanningAlertReopenedByUser,
+            "code_scanning_alert_reopened_by_user.json",
+            "open",
+        ),
+        (
+            "fixed",
+            github_event.CodeScanningAlertFixed,
+            "code_scanning_alert_fixed.json",
+            "fixed",
+        ),
+        (
+            "appeared_in_branch",
+            github_event.CodeScanningAlertAppearedInBranch,
+            "code_scanning_alert_appeared_in_branch.json",
+            "open",
+        ),
+        (
+            "closed_by_user",
+            github_event.CodeScanningAlertClosedByUser,
+            "code_scanning_alert_closed_by_user.json",
+            "dismissed",
+        ),
+    ],
+)
+@pytest.mark.add_response("/user", "GET", get_response_path("user.json"), status=200)
+@pytest.mark.anyio
+async def test_code_scanning_alert(
+    opsdroid, connector, mock_api, caplog, action, event_class, payload_file, state
+):
+    """Test a code scanning alert event creates an event and parses it."""
+    caplog.set_level(logging.INFO)
+
+    @match_event(event_class)
+    async def test_skill(opsdroid, config, event):
+        assert event.action == action
+        assert event.number == 4
+        assert event.state == state
+        assert event.url == "https://github.com/octocat/Hello-World/code-scanning/4"
+        assert event.html_url == event.url
+        assert event.tool == "CodeQL"
+        assert event.rule == "js/unsafe-html-injection"
+        assert event.repository == "Hello-World"
+        assert event.sender == "octocat"
+        logging.getLogger(__name__).info("Test skill complete")
+
+    opsdroid.register_skill(test_skill, config={"name": "test"})
+
+    async with running_opsdroid(opsdroid):
+        resp = await call_endpoint(
+            opsdroid,
+            "/connector/github",
+            "POST",
+            data=get_webhook_payload(payload_file),
+        )
+        assert resp.status == 201
+        assert "Test skill complete" in caplog.text
+        assert "Exception when running skill" not in caplog.text
+
+
+@pytest.mark.add_response("/user", "GET", get_response_path("user.json"), status=200)
+@pytest.mark.anyio
+async def test_code_scanning_alert_unknown_action(
+    opsdroid, connector, mock_api, caplog
+):
+    """Test an unsupported code scanning action is skipped without raising."""
+    caplog.set_level(logging.INFO)
+
+    @match_event(github_event.CodeScanningAlertCreated)
+    async def test_skill(opsdroid, config, event):
+        logging.getLogger(__name__).info("Test skill complete")
+
+    opsdroid.register_skill(test_skill, config={"name": "test"})
+
+    payload = json.loads(
+        get_webhook_payload("code_scanning_alert_created.json")["payload"]
+    )
+    payload["action"] = "updated"
+
+    async with running_opsdroid(opsdroid):
+        resp = await call_endpoint(
+            opsdroid,
+            "/connector/github",
+            "POST",
+            data={"payload": json.dumps(payload)},
+        )
+        assert resp.status == 200
+        assert "Test skill complete" not in caplog.text
         assert "Exception when running skill" not in caplog.text
 
 

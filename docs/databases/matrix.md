@@ -45,9 +45,6 @@ with db.memory_in_room(new_room):
    ...
 ```
 
-```{automethod} opsdroid.database.matrix.DatabaseMatrix.memory_in_room
-```
-
 There is also a decorator for skill functions to use the memory of the room where the event was received from.
 It uses the `.target` attribute of the third argument to the skill function, which is the matrix event.
 ```
@@ -56,9 +53,6 @@ from opsdroid.database.matrix import memory_in_event_room
 @memory_in_event_room
 async def skill_func(opsdroid, config, message):
 	...
-```
-
-```{autofunction} opsdroid.database.matrix.memory_in_event_room
 ```
 
 ## How it Works

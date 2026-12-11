@@ -7,7 +7,8 @@ import unittest
 import unittest.mock as mock
 from types import ModuleType
 
-import pkg_resources
+from importlib.metadata import EntryPoint
+
 from opsdroid.core import OpsDroid
 from opsdroid.cli.start import configure_lang
 from opsdroid.configuration import load_config_file
@@ -242,8 +243,7 @@ class TestLoader(unittest.TestCase):
         config["type"] = ""
         config["module"] = ""
 
-        distro = pkg_resources.Distribution()
-        ep = pkg_resources.EntryPoint("myep", "os.path", dist=distro)
+        ep = EntryPoint("myep", "os.path", "opsdroid_databases")
         config["entrypoint"] = ep
 
         opsdroid, loader = self.setup()

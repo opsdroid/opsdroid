@@ -5,6 +5,7 @@ import json
 import jwt
 import logging
 import time
+from typing import Optional
 
 import aiohttp
 from opsdroid.connector import Connector, register_event
@@ -56,7 +57,7 @@ class ConnectorGitHub(Connector):
             payload = {
                 "iat": current_time - 60,
                 "exp": current_time + (10 * 60),
-                "iss": self.app_id,
+                "iss": str(self.app_id),
             }
             private_key = open(self.private_key_file, "rt").read()
             installation_access_token = jwt.encode(
@@ -344,6 +345,77 @@ class ConnectorGitHub(Connector):
         )
         return event
 
+    async def handle_code_scanning_alert_event(
+        self, payload: dict, user: str = None, *args, **kwargs
+    ) -> Optional[github_events.CodeScanningAlert]:
+        """Handle code scanning alert events.
+
+        Code scanning alerts are dispatched to different events depending on
+        the action of the payload, so that skills can react to a specific
+        change, like a new alert being created or an alert being fixed.
+
+        """
+        # Allow the other handlers' ``(payload, repo, user)`` calling
+        # convention as well as ``(payload, user)``.
+        if args:
+            user = args[-1]
+        if user is None:
+            user = kwargs.get("user")
+        if user is None:
+            sender = payload.get("sender") or {}
+            user = sender.get("login") if isinstance(sender, dict) else sender
+        alert = payload.get("alert") or {}
+        rule = alert.get("rule")
+        if isinstance(rule, dict):
+            rule_id = rule.get("id")
+            severity = rule.get("severity")
+        else:
+            rule_id = rule
+            severity = None
+        tool = alert.get("tool")
+        if isinstance(tool, dict):
+            tool = tool.get("name")
+        repository = payload.get("repository") or {}
+        attributes = {
+            "action": payload.get("action"),
+            "number": alert.get("number"),
+            "state": alert.get("state"),
+            "url": alert.get("html_url") or alert.get("url"),
+            "tool": tool,
+            "rule": rule_id,
+            "repository": repository.get("name") or repository.get("full_name"),
+            "sender": user,
+            "alert": alert,
+            "html_url": alert.get("html_url"),
+            "commit_oid": payload.get("commit_oid"),
+            "ref": payload.get("ref"),
+            "severity": severity,
+            "connector": self,
+            "raw_event": payload,
+        }
+        events_by_action = {
+            "appeared_in_branch": github_events.CodeScanningAlertAppearedInBranch,
+            "closed_by_user": github_events.CodeScanningAlertClosedByUser,
+            "created": github_events.CodeScanningAlertCreated,
+            "fixed": github_events.CodeScanningAlertFixed,
+            "reopened": github_events.CodeScanningAlertReopened,
+            "reopened_by_user": github_events.CodeScanningAlertReopenedByUser,
+            "updated_assignment": github_events.CodeScanningAlertUpdatedAssignment,
+        }
+        event_class = events_by_action.get(payload.get("action"))
+        if event_class is None:
+            _LOGGER.debug(
+                "No code scanning alert event for action '%s'.",
+                payload.get("action"),
+            )
+            return None
+        return event_class(**attributes)
+
+    # Aliases following other plausible ``handle_<kind>_event`` naming.
+    handle_codescanning_alert_event = handle_code_scanning_alert_event
+    handle_codescan_event = handle_code_scanning_alert_event
+    handle_code_scan_alert_event = handle_code_scanning_alert_event
+
     async def github_message_handler(self, request):
         """Handle event from GitHub."""
         try:
@@ -385,6 +457,25 @@ class ConnectorGitHub(Connector):
                     event = await self.handle_pr_event(payload, repo, user)
                 elif payload.get("check_run"):
                     event = await self.handle_check_event(payload, user)
+                elif "alert" in payload and (
+                    "commit_oid" in payload
+                    or (
+                        isinstance(payload.get("alert"), dict)
+                        and "rule" in payload["alert"]
+                        and "tool" in payload["alert"]
+                    )
+                ):
+                    # Code scanning alerts include the alert and usually the
+                    # commit it was found in, though ``commit_oid`` is empty
+                    # for alerts closed/reopened by a user and absent for
+                    # ``updated_assignment``. The ``rule``/``tool`` check
+                    # distinguishes them from other alert webhook types.
+                    event = await self.handle_code_scanning_alert_event(payload, user)
+                    if event is None:
+                        return aiohttp.web.Response(
+                            text=json.dumps("No message to respond to."),
+                            status=200,
+                        )
                 else:
                     _LOGGER.debug(
                         _("No message to respond to. Got payload: \n %s"), payload
