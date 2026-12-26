@@ -75,6 +75,36 @@ connectors:
     secret: <webhook secret>
 ```
 
+## Match issue events in a skill
+
+Subscribe to **Issues** in your GitHub App or webhook settings. The connector
+turns each issue action into an event. Use `match_event` to handle the actions
+you need. For example, this skill logs who opened and closed each issue:
+
+```python
+import logging
+
+from opsdroid.connector.github.events import IssueClosed, IssueCreated
+from opsdroid.matchers import match_event
+from opsdroid.skill import Skill
+
+logger = logging.getLogger(__name__)
+
+
+class IssueActivity(Skill):
+    @match_event(IssueCreated)
+    async def opened(self, event):
+        logger.info("%s opened %s", event.user, event.target)
+
+    @match_event(IssueClosed)
+    async def closed(self, event):
+        logger.info("%s closed %s", event.closed_by, event.target)
+```
+
+On an `IssueClosed` event, `event.user` is still the person who opened the
+issue. Use `event.closed_by` to find out who closed it. Both events also
+provide the title in `event.title` and the issue body in `event.description`.
+
 ## Reference
 
 ```{autoclass} opsdroid.connector.github.ConnectorGitHub
